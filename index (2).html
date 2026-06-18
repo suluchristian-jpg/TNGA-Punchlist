@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TNGA Punch List — Live Dashboard</title>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+
+<style>
+/* ── DESIGN TOKENS ── */
+:root {
+  --bg:        #f0f2f5;
+  --surface:   #ffffff;
+  --ink:       #18191c;
+  --sub:       #5f6368;
+  --line:      #e2e5ea;
+  --accent:    #c62828;
+  --accent2:   #1565c0;
+
+  --done-bg:   #e8f5e9; --done-tx: #2e7d32; --done-bd: #a5d6a7;
+  --prog-bg:   #fff8e1; --prog-tx: #f57f17; --prog-bd: #ffe082;
+  --pend-bg:   #f5f5f5; --pend-tx: #757575; --pend-bd: #e0e0e0;
+
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px;
+  --shadow: 0 1px 4px rgba(0,0,0,.08);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  min-height: 100vh;
+}
+
+/* ── TOPBAR ── */
+.topbar {
+  position: sticky; top: 0; z-index: 200;
+  background: #18191c;
+  color: #fff;
+  padding: 0 20px;
+  display: flex; align-items: center; gap: 12px;
+  height: 52px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.25);
+}
+.topbar-logo {
+  font-size: 13px; font-weight: 700; letter-spacing: .04em;
+  background: var(--accent); color: #fff;
+  padding: 3px 8px; border-radius: 5px;
+}
+.topbar-title { font-size: 14px; font-weight: 600; flex: 1; }
+.live-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #4caf50;
+  box-shadow: 0 0 0 0 rgba(76,175,80,.6);
+  animation: pulse 1.8s infinite;
+}
+@keyframes pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(76,175,80,.5); }
+  70%  { box-shadow: 0 0 0 7px rgba(76,175,80,0); }
+  100% { box-shadow: 0 0 0 0 rgba(76,175,80,0); }
+}
+.live-label { font-size: 11px; color: #9e9e9e; }
+.btn-add-top {
+  font-size: 12px; font-weight: 700;
+  background: var(--accent); color: #fff;
+  border: none; border-radius: 7px;
+  padding: 6px 14px; cursor: pointer;
+  transition: opacity .15s;
+}
+.btn-add-top:hover { opacity: .85; }
+
+/* ── SETUP BANNER ── */
+#setup-banner {
+  background: #fff3e0; border-bottom: 2px solid #ffcc02;
+  padding: 12px 20px; font-size: 13px; color: #e65100;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+#setup-banner strong { font-weight: 700; }
+#setup-banner a { color: #1565c0; }
+#setup-banner.hidden { display: none; }
+
+/* ── LAYOUT ── */
+.wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 80px; }
+
+/* ── SUMMARY ── */
+.summary-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px,1fr));
+  gap: 10px; margin-bottom: 18px;
+}
+.stat-card {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); padding: 14px 16px;
+  box-shadow: var(--shadow);
+}
+.stat-card .lbl { font-size: 11px; color: var(--sub); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.stat-card .val { font-size: 30px; font-weight: 800; line-height: 1.1; margin: 4px 0 8px; }
+.val.c-done { color: var(--done-tx); }
+.val.c-prog { color: var(--prog-tx); }
+.val.c-pend { color: var(--pend-tx); }
+.val.c-total { color: var(--ink); }
+.val.c-rate  { color: var(--accent2); }
+.mini-bar-bg { height: 4px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.mini-bar-fill { height: 100%; border-radius: 99px; transition: width .5s ease; }
+.mf-done { background: var(--done-tx); }
+.mf-prog { background: var(--prog-tx); }
+.mf-pend { background: #bdbdbd; }
+.mf-rate { background: var(--accent2); }
+
+/* ── STACKED BAR ── */
+.stack-wrap {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-md); padding: 14px 16px; margin-bottom: 18px;
+  box-shadow: var(--shadow);
+}
+.stack-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.stack-hd span { font-size: 13px; font-weight: 700; }
+.stack-hd .pct { font-size: 22px; font-weight: 800; color: var(--done-tx); }
+.stacked { display: flex; height: 12px; border-radius: 99px; overflow: hidden; background: var(--line); }
+.stacked .s { height: 100%; transition: width .5s ease; }
+.s-done { background: var(--done-tx); }
+.s-prog { background: var(--prog-tx); }
+.s-pend { background: #bdbdbd; }
+.stack-leg { display: flex; gap: 16px; margin-top: 8px; flex-wrap: wrap; }
+.stack-leg span { font-size: 11px; color: var(--sub); display: flex; align-items: center; gap: 5px; }
+.dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+/* ── TOOLBAR ── */
+.toolbar {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  margin-bottom: 16px;
+}
+.f-btn {
+  font-size: 12px; font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: 99px; padding: 5px 14px;
+  background: var(--surface); color: var(--ink);
+  cursor: pointer; transition: all .15s;
+}
+.f-btn:hover { border-color: var(--accent); }
+.f-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.search-box {
+  flex: 1; min-width: 180px; max-width: 320px;
+  font-size: 13px; padding: 6px 12px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink);
+}
+.search-box:focus { outline: none; border-color: var(--accent2); }
+.sort-sel {
+  font-size: 12px; padding: 5px 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink); cursor: pointer;
+}
+
+/* ── GROUP ── */
+.group-wrap { margin-bottom: 8px; }
+details.grp { border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow); }
+details.grp summary {
+  list-style: none; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+  padding: 11px 14px;
+  background: var(--surface); border: 1px solid var(--line);
+  font-weight: 700; font-size: 13.5px;
+  user-select: none;
+}
+details.grp[open] summary { border-radius: var(--r-md) var(--r-md) 0 0; border-bottom-color: transparent; }
+details.grp summary::-webkit-details-marker { display: none; }
+.grp-chev { font-size: 10px; color: var(--accent); transition: transform .2s; }
+details.grp[open] .grp-chev { transform: rotate(90deg); }
+.grp-key { background: var(--accent); color: #fff; border-radius: 5px; padding: 1px 8px; font-family: monospace; font-size: 12px; }
+.grp-cnt { margin-left: auto; font-size: 11px; color: var(--sub); }
+.grp-body { background: var(--surface); border: 1px solid var(--line); border-top: none; border-radius: 0 0 var(--r-md) var(--r-md); padding: 12px; }
+.grp-prog-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--sub); margin-bottom: 4px; }
+.grp-bar-bg { height: 5px; background: var(--line); border-radius: 99px; overflow: hidden; margin-bottom: 12px; }
+.grp-bar-fill { height: 100%; background: var(--done-tx); border-radius: 99px; transition: width .5s ease; }
+
+/* ── CARD ── */
+.card {
+  background: #fafbfc; border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: var(--r-sm); padding: 11px 13px; margin-bottom: 8px;
+  transition: border-left-color .25s, opacity .2s;
+}
+.card.c-done { border-left-color: var(--done-bd); }
+.card.c-prog { border-left-color: var(--prog-bd); }
+.card.c-pend { border-left-color: var(--pend-bd); }
+.card.filtered-out { display: none; }
+
+.card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 6px; }
+.card-num { font-family: monospace; font-size: 11px; font-weight: 700; background: #f0e8e8; color: var(--accent); border-radius: 5px; padding: 2px 7px; }
+.chip { font-size: 11px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; color: var(--sub); background: var(--bg); white-space: nowrap; }
+.chip.pic { background: #e3f2fd; color: #1565c0; border-color: #bbdefb; }
+.chip.tgt { background: #fce4ec; color: #880e4f; border-color: #f8bbd0; }
+.pill {
+  font-size: 11px; font-weight: 700; border-radius: 99px;
+  padding: 3px 10px; margin-left: auto; white-space: nowrap; border: 1px solid transparent;
+}
+.pill-done { background: var(--done-bg); color: var(--done-tx); border-color: var(--done-bd); }
+.pill-prog { background: var(--prog-bg); color: var(--prog-tx); border-color: var(--prog-bd); }
+.pill-pend { background: var(--pend-bg); color: var(--pend-tx); border-color: var(--pend-bd); }
+
+.masalah { font-size: 13px; margin-bottom: 4px; line-height: 1.5; }
+.tindak  { font-size: 12px; color: var(--sub); margin-bottom: 8px; line-height: 1.5; }
+.arrow   { color: var(--accent); font-weight: 700; }
+.card-meta { font-size: 10px; color: #aaa; margin-bottom: 6px; }
+
+/* PROGRESS BAR */
+.item-prog-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.item-prog-row .lbl { font-size: 11px; color: var(--sub); width: 56px; flex-shrink: 0; }
+.prog-bg { flex: 1; height: 7px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.prog-fill { height: 100%; border-radius: 99px; transition: width .4s ease; }
+.prog-pct { font-size: 11px; font-weight: 700; width: 32px; text-align: right; }
+
+/* STATUS CONTROLS */
+.status-ctl { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--line); margin-top: 6px; }
+.status-ctl label { font-size: 11px; color: var(--sub); display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.slider-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.slider-row .lbl { font-size: 11px; color: var(--sub); width: 72px; flex-shrink: 0; }
+.slider-row input[type=range] { flex: 1; accent-color: var(--done-tx); }
+.slider-row .val { font-size: 11px; font-weight: 700; color: var(--done-tx); width: 32px; text-align: right; }
+
+/* DELETE BTN */
+.btn-del {
+  font-size: 10px; color: #e53935; background: none; border: 1px solid #ffcdd2;
+  border-radius: 5px; padding: 2px 8px; cursor: pointer; margin-left: 4px;
+  transition: background .15s;
+}
+.btn-del:hover { background: #ffebee; }
+
+/* ── MODAL ── */
+.modal-overlay {
+  display: none; position: fixed; inset: 0; z-index: 500;
+  background: rgba(0,0,0,.45); align-items: center; justify-content: center;
+}
+.modal-overlay.open { display: flex; }
+.modal {
+  background: var(--surface); border-radius: var(--r-lg);
+  padding: 24px; width: min(520px, 94vw);
+  box-shadow: 0 8px 32px rgba(0,0,0,.22);
+  max-height: 90vh; overflow-y: auto;
+}
+.modal h3 { font-size: 16px; font-weight: 700; margin-bottom: 18px; }
+.form-row { margin-bottom: 14px; }
+.form-row label { font-size: 12px; font-weight: 600; color: var(--sub); display: block; margin-bottom: 5px; }
+.form-row input, .form-row textarea, .form-row select {
+  width: 100%; font-size: 13px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--ink); font-family: inherit;
+}
+.form-row textarea { min-height: 70px; resize: vertical; }
+.form-row input:focus, .form-row textarea:focus, .form-row select:focus { outline: none; border-color: var(--accent2); }
+.form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; }
+.btn-cancel { font-size: 13px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; color: var(--ink); }
+.btn-submit { font-size: 13px; font-weight: 700; padding: 8px 22px; border: none; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+.btn-submit:hover { opacity: .88; }
+.btn-cancel:hover { background: var(--bg); }
+
+/* ── EMPTY STATE ── */
+.empty { text-align: center; padding: 40px 20px; color: var(--sub); font-size: 13px; }
+
+/* ── CONFIG MODAL ── */
+#cfg-btn {
+  background: none; border: 1px solid #444; color: #aaa;
+  font-size: 11px; border-radius: 6px; padding: 3px 10px; cursor: pointer;
+}
+#cfg-btn:hover { border-color: #888; color: #fff; }
+
+/* ── NOTIFICATION TOAST ── */
+.toast {
+  position: fixed; bottom: 24px; right: 24px; z-index: 999;
+  background: #323232; color: #fff;
+  font-size: 13px; padding: 10px 18px; border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.3);
+  opacity: 0; transform: translateY(10px);
+  transition: opacity .25s, transform .25s;
+  pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<header class="topbar">
+  <span class="topbar-logo">TNGA</span>
+  <span class="topbar-title">Punch List — Live Dashboard</span>
+  <span class="live-dot"></span>
+  <span class="live-label">Realtime</span>
+  <button id="cfg-btn" onclick="openCfg()">⚙ Firebase</button>
+  <button class="btn-add-top" onclick="openModal()">+ Tambah Problem</button>
+</header>
+
+<!-- SETUP BANNER -->
+<div id="setup-banner">
+  <strong>⚠ Setup diperlukan:</strong>
+  Belum terhubung ke Firebase. Klik tombol <strong>⚙ Firebase</strong> di atas dan masukkan konfigurasi proyek kamu.
+  <a href="https://console.firebase.google.com/" target="_blank">Buka Firebase Console →</a>
+</div>
+
+<div class="wrap">
+
+  <!-- SUMMARY -->
+  <div class="summary-row">
+    <div class="stat-card"><div class="lbl">Total Item</div><div class="val c-total" id="s-total">—</div><div class="mini-bar-bg"><div class="mini-bar-fill mf-rate" id="mb-total" style="width:100%"></div></div></div>
+    <div class="stat-card"><div class="lbl">Selesai</div><div class="val c-done" id="s-done">—</div><div class="mini-bar-bg"><div class="mini-bar-fill mf-done" id="mb-done" style="width:0%"></div></div></div>
+    <div class="stat-card"><div class="lbl">Dalam Proses</div><div class="val c-prog" id="s-prog">—</div><div class="mini-bar-bg"><div class="mini-bar-fill mf-prog" id="mb-prog" style="width:0%"></div></div></div>
+    <div class="stat-card"><div class="lbl">Belum</div><div class="val c-pend" id="s-pend">—</div><div class="mini-bar-bg"><div class="mini-bar-fill mf-pend" id="mb-pend" style="width:0%"></div></div></div>
+    <div class="stat-card"><div class="lbl">Completion</div><div class="val c-rate" id="s-rate">—</div><div class="mini-bar-bg"><div class="mini-bar-fill mf-rate" id="mb-rate" style="width:0%"></div></div></div>
+  </div>
+
+  <!-- STACKED BAR -->
+  <div class="stack-wrap">
+    <div class="stack-hd"><span>Progress Keseluruhan</span><span class="pct" id="overall-pct">0%</span></div>
+    <div class="stacked"><div class="s s-done" id="seg-done" style="width:0%"></div><div class="s s-prog" id="seg-prog" style="width:0%"></div><div class="s s-pend" id="seg-pend" style="width:0%"></div></div>
+    <div class="stack-leg">
+      <span><span class="dot" style="background:var(--done-tx)"></span>Selesai</span>
+      <span><span class="dot" style="background:var(--prog-tx)"></span>Dalam Proses</span>
+      <span><span class="dot" style="background:#bdbdbd"></span>Belum</span>
+    </div>
+  </div>
+
+  <!-- TOOLBAR -->
+  <div class="toolbar">
+    <span style="font-size:12px;color:var(--sub);font-weight:600">Filter:</span>
+    <button class="f-btn active" onclick="setFilter('all',this)">Semua</button>
+    <button class="f-btn" onclick="setFilter('done',this)">Selesai</button>
+    <button class="f-btn" onclick="setFilter('progress',this)">Dalam Proses</button>
+    <button class="f-btn" onclick="setFilter('pending',this)">Belum</button>
+    <input class="search-box" type="search" placeholder="Cari masalah, PIC, grup..." oninput="doSearch(this.value)">
+    <select class="sort-sel" onchange="setSort(this.value)">
+      <option value="newest">Terbaru dulu</option>
+      <option value="oldest">Terlama dulu</option>
+      <option value="group">Urutkan per Grup</option>
+      <option value="status">Urutkan per Status</option>
+    </select>
+  </div>
+
+  <!-- CARDS CONTAINER -->
+  <div id="cards-root"></div>
+
+</div>
+
+<!-- ADD PROBLEM MODAL -->
+<div class="modal-overlay" id="modal-add">
+  <div class="modal">
+    <h3>+ Tambah Problem Baru</h3>
+    <div class="form-row">
+      <label>Deskripsi Masalah *</label>
+      <textarea id="f-masalah" placeholder="Deskripsikan masalah yang ditemukan..."></textarea>
+    </div>
+    <div class="form-row">
+      <label>Tindakan / Countermeasure</label>
+      <textarea id="f-tindak" placeholder="Tindakan yang akan atau sudah dilakukan..."></textarea>
+    </div>
+    <div class="form-row-2">
+      <div class="form-row" style="margin:0">
+        <label>Grup</label>
+        <select id="f-grup">
+          <option value="T6" selected>T6</option>
+          <option value="Utility">Utility</option>
+          <option value="Deck">Deck</option>
+          <option value="DieCart">Die Core Exchange Cart</option>
+        </select>
+      </div>
+      <div class="form-row" style="margin:0">
+        <label>Status Awal</label>
+        <select id="f-status">
+          <option value="pending">Belum Ditindaklanjuti</option>
+          <option value="progress">Dalam Proses</option>
+          <option value="done">Selesai / OK</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row-2">
+      <div class="form-row" style="margin:0">
+        <label>PIC</label>
+        <input id="f-pic" type="text" placeholder="Nama / divisi PIC">
+      </div>
+      <div class="form-row" style="margin:0">
+        <label>Target Deadline</label>
+        <input id="f-target" type="text" placeholder="contoh: 6/25 atau W3 Juli">
+      </div>
+    </div>
+    <div class="form-row">
+      <label>Progress Awal (%)</label>
+      <input id="f-prog" type="range" min="0" max="100" step="5" value="0" oninput="document.getElementById('f-prog-val').textContent=this.value+'%'">
+      <span id="f-prog-val" style="font-size:12px;color:var(--done-tx);font-weight:700">0%</span>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeModal()">Batal</button>
+      <button class="btn-submit" onclick="submitProblem()">Simpan Problem</button>
+    </div>
+  </div>
+</div>
+
+<!-- FIREBASE CONFIG MODAL -->
+<div class="modal-overlay" id="modal-cfg">
+  <div class="modal">
+    <h3>⚙ Konfigurasi Firebase</h3>
+    <p style="font-size:12px;color:var(--sub);margin-bottom:16px;line-height:1.6">
+      Buka <a href="https://console.firebase.google.com/" target="_blank" style="color:var(--accent2)">console.firebase.google.com</a> → buat project → Realtime Database → salin konfigurasi dan paste di sini.
+    </p>
+    <div class="form-row">
+      <label>apiKey</label>
+      <input id="cfg-apiKey" type="text" placeholder="AIzaSy...">
+    </div>
+    <div class="form-row">
+      <label>authDomain</label>
+      <input id="cfg-authDomain" type="text" placeholder="your-project.firebaseapp.com">
+    </div>
+    <div class="form-row">
+      <label>databaseURL ⚠ wajib diisi</label>
+      <input id="cfg-databaseURL" type="text" placeholder="https://your-project-default-rtdb.asia-southeast1.firebasedatabase.app">
+    </div>
+    <div class="form-row">
+      <label>projectId</label>
+      <input id="cfg-projectId" type="text" placeholder="your-project-id">
+    </div>
+    <div class="form-row">
+      <label>storageBucket</label>
+      <input id="cfg-storageBucket" type="text" placeholder="your-project.appspot.com">
+    </div>
+    <div class="form-row">
+      <label>messagingSenderId</label>
+      <input id="cfg-messagingSenderId" type="text" placeholder="123456789">
+    </div>
+    <div class="form-row">
+      <label>appId</label>
+      <input id="cfg-appId" type="text" placeholder="1:123:web:abc...">
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeCfg()">Batal</button>
+      <button class="btn-submit" onclick="saveConfig()">Sambungkan</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+/* ────────────────────────────────────────────────
+   STATE
+──────────────────────────────────────────────── */
+let db = null;
+let allItems = {}; // { firebaseKey: itemObj }
+let filterStatus = 'all';
+let filterSearch = '';
+let sortMode = 'newest';
+const CFG_KEY = 'tnga_fb_cfg';
+
+/* ────────────────────────────────────────────────
+   FIREBASE INIT
+──────────────────────────────────────────────── */
+function initFirebase(cfg) {
+  try {
+    if (firebase.apps.length) firebase.apps[0].delete();
+    firebase.initializeApp(cfg);
+    db = firebase.database();
+    document.getElementById('setup-banner').classList.add('hidden');
+    listenItems();
+    toast('✅ Terhubung ke Firebase!');
+  } catch(e) {
+    toast('❌ Gagal: ' + e.message);
+  }
+}
+
+function listenItems() {
+  db.ref('punchlist').on('value', snap => {
+    allItems = snap.val() || {};
+    renderAll();
+  });
+}
+
+/* ────────────────────────────────────────────────
+   SEED DATA (run once if DB empty)
+──────────────────────────────────────────────── */
+const SEED = [
+  {grup:'T6',num:'T6-01',masalah:'Cover NFB utama panel power ada celah, berpotensi tangan operator masuk.',tindak:'',status:'pending',progress:0,pic:'-',target:'6/21'},
+  {grup:'T6',num:'T6-02',masalah:'Termometer area supply RO dan sirkulasi exchanger tidak dilengkapi stop valve.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-03',masalah:'Termometer area supply RO tidak ada cover pelindung saat tertabrak operator.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-04',masalah:'Panel controller robot terlalu tinggi, menyulitkan saat penggantian part di panel.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-05',masalah:'Semua pressure gauge belum punya indikator range standar dan range OK.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-06',masalah:"Tidak ada name plate 'Normally Open'/'Normally Close' pada semua stop valve.",tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-07',masalah:'Tidak ada name plate pada semua sensor dan pressure switch.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-08',masalah:'Penandaan posisi part, base, dan mounting belum lengkap pada Table 3.',tindak:'Panel controller sudah terpasang; panel heater baru selesai sekitar 70%.',status:'progress',progress:70,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-09',masalah:'Jumper N24 grounding belum dikoneksi.',tindak:'Akan dikoneksi pada saat power on.',status:'progress',progress:40,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-10',masalah:'Handle main power adaptor belum ada (T/A).',tindak:'Masih dalam proses order part.',status:'progress',progress:30,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-11',masalah:'Cover NFB dan MCB belum ada (T/A).',tindak:'OK, semua sudah ada cover-nya.',status:'done',progress:100,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-12',masalah:'Posisi rotary lamp cooling horizontal, seharusnya vertical (standar).',tindak:'OK, sedang proses painting.',status:'done',progress:100,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-13',masalah:'TLS layout machine belum ada (T/A) di panel.',tindak:'Masih dalam proses pembuatan.',status:'progress',progress:50,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-14',masalah:'Name plate kabel input LTB di panel belum ada.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-15',masalah:'Name plate identitas heater pada LTB heater quenching tank belum ada (T/A).',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-16',masalah:'Safety pin untuk door quenching belum ada (T/A); request 2 pin.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-17',masalah:'B/S panel robot perlu dicek kondisi label/sticker-nya.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-18',masalah:'Teach pendant robot perlu dipindah ke posisi pintu teaching.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-19',masalah:'Name plate panel utama dan heater belum ada (T/A).',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-20',masalah:'Name plate control panel robot belum ada (T/A).',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-21',masalah:'Drawing posisi B/S belum ada (T/A).',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-22',masalah:'Jig pengaman tombol e-lock belum terpasang.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-23',masalah:'Lampu power belum ada (T/A) name plate.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-24',masalah:'Dokumen robot Fanuc.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'T6',num:'T6-25',masalah:'Label perlu direview/diganti; ada label residual (T/A).',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-01',masalah:'Tidak ada name plate pada semua solenoid valve di equipment.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-02',masalah:'Semua sambungan pipa instalasi belum diberi marking setelah pengencangan.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-03',masalah:'Cam follower di quenching unit sulit dilepas saat ada penggantian.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-04',masalah:'Hose unit cylinder pintu solution dan aging perlu dicek ketahanannya terhadap suhu.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-05',masalah:'Pagar area belakang panel control posisinya fix, tidak bisa dibuka saat ada aktivitas pagar.',tindak:'Buatkan akses safety untuk maintenance.',status:'progress',progress:40,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-06',masalah:'Semua safety plug belum punya penghias yang fix dan akses ke name plate.',tindak:'Pasang sling atau rantai.',status:'progress',progress:30,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-07',masalah:'Area valve stand belakang: jalur kabel untuk solenoid master belum fix.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-08',masalah:'Hose air lift quenching menempel ke body, berpotensi cepat rusak.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-09',masalah:'Posisi kabel di atas panel belum ada cover.',tindak:'Akan dipasang saat proses instal di TMMIN.',status:'progress',progress:20,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-10',masalah:'Penampungan grease pada VL block pintu solution dan aging belum siap.',tindak:'Sudah dibuat fleksibel; penampungan sudah ada, sedang proses painting.',status:'progress',progress:60,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-11',masalah:'Ducting area tangki heater belum ada (T/A).',tindak:'Masih proses pembuatan.',status:'progress',progress:20,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-12',masalah:'Name plate heater area aging dan solution belum ada (T/A).',tindak:'Name plate di panel heater dan sub panel belum tersedia.',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-13',masalah:'Nepple grease RC fan area aging dan solution belum ada (T/A).',tindak:'OK, nepple sudah dipasang.',status:'done',progress:100,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-14',masalah:'Name plate sensor area rotary drum aging dan solution belum ada (T/A).',tindak:'Ada sketsa referensi desain name plate pada lembar asli.',status:'progress',progress:30,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-15',masalah:'Name plate identitas room kurang jelas.',tindak:'Akan dikonfirmasi standar dimensinya ke TMMIN.',status:'progress',progress:20,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-16',masalah:'Pintu pagar area RC fan dicat kuning.',tindak:'Sedang proses painting.',status:'progress',progress:60,pic:'-',target:'-'},
+  {grup:'Utility',num:'U-17',masalah:'Tangga ke rotary hearth dibuat 1 step.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'Deck',num:'D-01',masalah:'Ban luar parent dolly bersinggungan dengan dinding table saat masuk turntable sisi TV, table tidak bisa berputar.',tindak:'Perbesar diameter table dari 1400 menjadi 1530.',status:'pending',progress:0,pic:'TTME',target:'6/20-21'},
+  {grup:'Deck',num:'D-02',masalah:'Level deck di area turntable tidak sesuai sehingga child dolly sulit masuk ke parent dolly.',tindak:'Penyesuaian level rail.',status:'pending',progress:0,pic:'TTHE/TTME',target:'6/20-21'},
+  {grup:'Deck',num:'D-03',masalah:'Lanjutan masalah stopper child dolly (5a) pada sisi rail.',tindak:'Perluas slot rail dari U10 menjadi U15.',status:'pending',progress:0,pic:'TTME (DOER)',target:'6/14'},
+  {grup:'Deck',num:'D-04',masalah:'Belum ada lubang pin penentu posisi parent dolly di turntable; stopper merah bersinggungan dengan alur rail.',tindak:'Buat tonjolan penentu posisi sekaligus menetapkan posisi T/T.',status:'pending',progress:0,pic:'TTME',target:'6/20-21'},
+  {grup:'Deck',num:'D-05',masalah:'Stopper merah parent dolly bersinggungan dengan alur rail sisi utara turntable; gap level deck baru vs lama di TV3 & TV4.',tindak:'Perluasan alur rail.',status:'pending',progress:0,pic:'TTME',target:'6/20-21'},
+  {grup:'Deck',num:'D-06',masalah:'Ada beda ketinggian (step) pada rail di dalam mesin TV yang perlu pengelasan plat besi.',tindak:'Dilaksanakan setelah spesifikasi dikonfirmasi ke TMMIN.',status:'pending',progress:0,pic:'-',target:'6/14'},
+  {grup:'Deck',num:'D-07',masalah:'Pin lock area pintu tidak bisa mengunci.',tindak:'Pinlock sudah pada posisi lock (OK).',status:'done',progress:100,pic:'-',target:'-'},
+  {grup:'Deck',num:'D-08',masalah:'Setting adjuster pintu quenching perlu dipindah ke belakang.',tindak:'O/C sudah masuk desain awal.',status:'progress',progress:50,pic:'-',target:'-'},
+  {grup:'Deck',num:'D-09',masalah:'Safety pin / pagar area quenching perlu dipindah ke depan.',tindak:'OK, sedang proses painting.',status:'done',progress:100,pic:'-',target:'-'},
+  {grup:'Deck',num:'D-10',masalah:'Stopper mekanik rotary drum area aging dan solution belum ada (T/A).',tindak:'Disesuaikan dengan drawing/desain awal.',status:'progress',progress:50,pic:'-',target:'-'},
+  {grup:'Deck',num:'D-11',masalah:'Name plate arah putaran (rotation) drum area aging dan solution belum ada.',tindak:'Masih dalam proses penyesuaian.',status:'progress',progress:40,pic:'-',target:'-'},
+  {grup:'DieCart',num:'DC-01',masalah:'Perlu pin penentu posisi untuk stopper di dudukan die (型置台), disesuaikan dengan dolly baru.',tindak:'Fabrikasi dan instalasi pin penentu posisi.',status:'pending',progress:0,pic:'TMMIN',target:'6/21'},
+  {grup:'DieCart',num:'DC-02',masalah:'Plat anti-jatuh dolly butuh penguatan tambahan.',tindak:'Tambah jumlah baut pemasangan dari 2 menjadi 4-5 titik.',status:'done',progress:100,pic:'TTME',target:'6/13'},
+  {grup:'DieCart',num:'DC-03',masalah:'Stopper merah pada child dolly bersinggungan dengan rail baru.',tindak:'Ubah bentuk taper pada stopper.',status:'pending',progress:0,pic:'TTME (DOER)',target:'6/14'},
+  {grup:'DieCart',num:'DC-04',masalah:'Saat child dolly diturunkan, roda belakang (RR) naik ke atas rail parent dolly (area depan TV).',tindak:'Tambah slit pada rail parent dolly di 3 titik (T/T #3, #4).',status:'done',progress:100,pic:'TTME',target:'6/9'},
+  {grup:'DieCart',num:'DC-05',masalah:'Pelindung panas kabel deck atas solution perlu konfirmasi; kondisi bolt dan bracket bengkok.',tindak:'Konfirmasi ke PT Todano.',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'DieCart',num:'DC-06',masalah:'Datum center terpasang berlebihan / tidak sesuai posisi.',tindak:'',status:'pending',progress:0,pic:'-',target:'-'},
+  {grup:'DieCart',num:'DC-07',masalah:'Semua bolt belum ada marking base.',tindak:'Konfirmasi ulang saat instal di TMMIN.',status:'progress',progress:30,pic:'-',target:'-'},
+  {grup:'DieCart',num:'DC-08',masalah:'Kabel proximity tegang dan belum ada spare.',tindak:'O/C sudah dilakukan; area panas tidak memerlukan spare/proximity tambahan.',status:'done',progress:100,pic:'-',target:'-'}
+];
+
+function seedIfEmpty() {
+  db.ref('punchlist').once('value', snap => {
+    if (!snap.val()) {
+      SEED.forEach(item => {
+        db.ref('punchlist').push({ ...item, createdAt: Date.now() });
+      });
+      toast('📦 Data awal dimuat ke Firebase');
+    }
+  });
+}
+
+/* ────────────────────────────────────────────────
+   RENDER
+──────────────────────────────────────────────── */
+const GROUP_LABELS = {
+  T6:'Panel T6',
+  Utility:'Utility',
+  Deck:'Deck',
+  DieCart:'Die Core Exchange Cart'
+};
+
+function renderAll() {
+  updateStats();
+  const root = document.getElementById('cards-root');
+  root.innerHTML = '';
+
+  let items = Object.entries(allItems).map(([k,v])=>({...v,_key:k}));
+
+  // sort
+  if (sortMode === 'newest') items.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  else if (sortMode === 'oldest') items.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  else if (sortMode === 'group') items.sort((a,b)=>a.grup.localeCompare(b.grup));
+  else if (sortMode === 'status') {
+    const ord = {done:0,progress:1,pending:2};
+    items.sort((a,b)=>(ord[a.status]||2)-(ord[b.status]||2));
+  }
+
+  // group
+  const groups = {};
+  items.forEach(it => {
+    const g = it.grup || 'F';
+    if (!groups[g]) groups[g] = [];
+    groups[g].push(it);
+  });
+
+  if (!items.length) {
+    root.innerHTML = '<div class="empty">Belum ada data. Klik "+ Tambah Problem" untuk mulai.</div>';
+    return;
+  }
+
+  Object.entries(groups).forEach(([grp, gitems]) => {
+    const doneCount = gitems.filter(i=>i.status==='done').length;
+    const pct = gitems.length ? Math.round(doneCount/gitems.length*100) : 0;
+    const label = GROUP_LABELS[grp] || grp;
+
+    const det = document.createElement('details');
+    det.className = 'grp';
+    det.open = ['B','T1','T2'].includes(grp);
+    det.innerHTML = `
+      <summary>
+        <span class="grp-chev">▸</span>
+        <span class="grp-key">${grp}</span>
+        <span>${label}</span>
+        <span class="grp-cnt">${gitems.length} item</span>
+      </summary>
+      <div class="grp-body">
+        <div class="grp-prog-row"><span>Progress grup</span><span>${doneCount} / ${gitems.length} selesai</span></div>
+        <div class="grp-bar-bg"><div class="grp-bar-fill" style="width:${pct}%"></div></div>
+        <div class="grp-cards"></div>
+      </div>`;
+
+    const cardsEl = det.querySelector('.grp-cards');
+    gitems.forEach(item => cardsEl.appendChild(buildCard(item)));
+
+    const wrap = document.createElement('div');
+    wrap.className = 'group-wrap';
+    wrap.appendChild(det);
+    root.appendChild(wrap);
+  });
+
+  applyFilter();
+}
+
+function pillTxt(st) { return st==='done'?'Selesai / OK':st==='progress'?'Dalam Proses':'Belum Ditindaklanjuti'; }
+function pillCls(st) { return st==='done'?'pill-done':st==='progress'?'pill-prog':'pill-pend'; }
+function cardCls(st) { return st==='done'?'c-done':st==='progress'?'c-prog':'c-pend'; }
+function barColor(st){ return st==='done'?'var(--done-tx)':st==='progress'?'var(--prog-tx)':'#bdbdbd'; }
+
+function buildCard(item) {
+  const el = document.createElement('div');
+  el.className = `card ${cardCls(item.status)}`;
+  el.dataset.status = item.status;
+  el.dataset.key = item._key;
+
+  const dt = item.createdAt ? new Date(item.createdAt).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) : '';
+  const prog = item.progress || 0;
+  const showSlider = item.status === 'progress';
+
+  el.innerHTML = `
+    <div class="card-top">
+      <span class="card-num">${item.num||'—'}</span>
+      ${item.grup ? `<span class="chip">${item.grup}</span>` : ''}
+      ${item.pic && item.pic!=='-' ? `<span class="chip pic">PIC: ${item.pic}</span>` : ''}
+      ${item.target && item.target!=='-' ? `<span class="chip tgt">📅 ${item.target}</span>` : ''}
+      <span class="pill ${pillCls(item.status)}" id="pill-${item._key}">${pillTxt(item.status)}</span>
+      <button class="btn-del" onclick="deleteProblem('${item._key}')" title="Hapus item ini">✕ Hapus</button>
+    </div>
+    <p class="masalah">${item.masalah || ''}</p>
+    ${item.tindak ? `<p class="tindak"><span class="arrow">→</span> ${item.tindak}</p>` : ''}
+    ${dt ? `<div class="card-meta">Ditambahkan: ${dt}</div>` : ''}
+    <div class="item-prog-row">
+      <span class="lbl">Progress</span>
+      <div class="prog-bg"><div class="prog-fill" id="pf-${item._key}" style="width:${prog}%;background:${barColor(item.status)}"></div></div>
+      <span class="prog-pct" id="pp-${item._key}">${prog}%</span>
+    </div>
+    <div class="status-ctl">
+      <label><input type="radio" name="r-${item._key}" value="pending" ${item.status==='pending'?'checked':''} onchange="updateStatus('${item._key}','pending')"> Belum</label>
+      <label><input type="radio" name="r-${item._key}" value="progress" ${item.status==='progress'?'checked':''} onchange="updateStatus('${item._key}','progress')"> Dalam Proses</label>
+      <label><input type="radio" name="r-${item._key}" value="done" ${item.status==='done'?'checked':''} onchange="updateStatus('${item._key}','done')"> Selesai</label>
+    </div>
+    <div class="slider-row" id="sl-${item._key}" style="display:${showSlider?'flex':'none'}">
+      <span class="lbl">Progress %</span>
+      <input type="range" min="0" max="100" step="5" value="${prog}" oninput="updateProgress('${item._key}',this.value)">
+      <span class="val" id="sv-${item._key}">${prog}%</span>
+    </div>`;
+  return el;
+}
+
+/* ────────────────────────────────────────────────
+   FIREBASE CRUD
+──────────────────────────────────────────────── */
+function updateStatus(key, newSt) {
+  if (!db) { toast('⚠ Belum terhubung ke Firebase'); return; }
+  const prog = newSt==='done'?100:newSt==='pending'?0:(allItems[key]?.progress||0);
+  db.ref('punchlist/'+key).update({ status: newSt, progress: prog });
+}
+
+function updateProgress(key, val) {
+  if (!db) return;
+  db.ref('punchlist/'+key).update({ progress: parseInt(val) });
+}
+
+function deleteProblem(key) {
+  if (!db) { toast('⚠ Belum terhubung ke Firebase'); return; }
+  if (!confirm('Hapus item ini dari database?')) return;
+  db.ref('punchlist/'+key).remove();
+  toast('🗑 Item dihapus');
+}
+
+function submitProblem() {
+  if (!db) { toast('⚠ Belum terhubung ke Firebase'); return; }
+  const masalah = document.getElementById('f-masalah').value.trim();
+  if (!masalah) { toast('⚠ Deskripsi masalah wajib diisi'); return; }
+  const grup = document.getElementById('f-grup').value;
+  const status = document.getElementById('f-status').value;
+  const progress = parseInt(document.getElementById('f-prog').value);
+  const pic = document.getElementById('f-pic').value.trim() || '-';
+  const target = document.getElementById('f-target').value.trim() || '-';
+  const tindak = document.getElementById('f-tindak').value.trim();
+
+  const existing = Object.values(allItems).filter(i=>i.grup===grup);
+  const nextNum = existing.length + 1;
+  const num = grup + '-' + String(nextNum).padStart(2,'0');
+
+  db.ref('punchlist').push({
+    grup, num, masalah, tindak, status, progress, pic, target,
+    createdAt: Date.now()
+  }).then(() => {
+    toast('✅ Problem berhasil ditambahkan!');
+    closeModal();
+    document.getElementById('f-masalah').value = '';
+    document.getElementById('f-tindak').value = '';
+    document.getElementById('f-pic').value = '';
+    document.getElementById('f-target').value = '';
+    document.getElementById('f-prog').value = 0;
+    document.getElementById('f-prog-val').textContent = '0%';
+  });
+}
+
+/* ────────────────────────────────────────────────
+   STATS
+──────────────────────────────────────────────── */
+function updateStats() {
+  const items = Object.values(allItems);
+  const total = items.length;
+  const done = items.filter(i=>i.status==='done').length;
+  const prog = items.filter(i=>i.status==='progress').length;
+  const pend = items.filter(i=>i.status==='pending').length;
+  const rate = total ? Math.round(done/total*100) : 0;
+
+  document.getElementById('s-total').textContent = total;
+  document.getElementById('s-done').textContent = done;
+  document.getElementById('s-prog').textContent = prog;
+  document.getElementById('s-pend').textContent = pend;
+  document.getElementById('s-rate').textContent = rate + '%';
+
+  document.getElementById('mb-done').style.width = (total?done/total*100:0)+'%';
+  document.getElementById('mb-prog').style.width = (total?prog/total*100:0)+'%';
+  document.getElementById('mb-pend').style.width = (total?pend/total*100:0)+'%';
+  document.getElementById('mb-rate').style.width = rate+'%';
+
+  document.getElementById('overall-pct').textContent = rate+'%';
+  document.getElementById('seg-done').style.width=(total?done/total*100:0)+'%';
+  document.getElementById('seg-prog').style.width=(total?prog/total*100:0)+'%';
+  document.getElementById('seg-pend').style.width=(total?pend/total*100:0)+'%';
+}
+
+/* ────────────────────────────────────────────────
+   FILTER & SEARCH
+──────────────────────────────────────────────── */
+function setFilter(f, btn) {
+  filterStatus = f;
+  document.querySelectorAll('.f-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  applyFilter();
+}
+
+function doSearch(val) {
+  filterSearch = val.toLowerCase();
+  applyFilter();
+}
+
+function setSort(val) {
+  sortMode = val;
+  renderAll();
+}
+
+function applyFilter() {
+  document.querySelectorAll('.card').forEach(card => {
+    const st = card.dataset.status;
+    const txt = card.textContent.toLowerCase();
+    const okStatus = filterStatus === 'all' || st === filterStatus;
+    const okSearch = !filterSearch || txt.includes(filterSearch);
+    card.classList.toggle('filtered-out', !(okStatus && okSearch));
+  });
+}
+
+/* ────────────────────────────────────────────────
+   MODALS
+──────────────────────────────────────────────── */
+function openModal()  { document.getElementById('modal-add').classList.add('open'); }
+function closeModal() { document.getElementById('modal-add').classList.remove('open'); }
+function openCfg()    { loadCfgFields(); document.getElementById('modal-cfg').classList.add('open'); }
+function closeCfg()   { document.getElementById('modal-cfg').classList.remove('open'); }
+
+function saveConfig() {
+  const cfg = {
+    apiKey:            document.getElementById('cfg-apiKey').value.trim(),
+    authDomain:        document.getElementById('cfg-authDomain').value.trim(),
+    databaseURL:       document.getElementById('cfg-databaseURL').value.trim(),
+    projectId:         document.getElementById('cfg-projectId').value.trim(),
+    storageBucket:     document.getElementById('cfg-storageBucket').value.trim(),
+    messagingSenderId: document.getElementById('cfg-messagingSenderId').value.trim(),
+    appId:             document.getElementById('cfg-appId').value.trim(),
+  };
+  if (!cfg.databaseURL) { toast('⚠ databaseURL wajib diisi!'); return; }
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  closeCfg();
+  initFirebase(cfg);
+  setTimeout(seedIfEmpty, 1500);
+}
+
+function loadCfgFields() {
+  const saved = localStorage.getItem(CFG_KEY);
+  if (!saved) return;
+  const cfg = JSON.parse(saved);
+  Object.keys(cfg).forEach(k => {
+    const el = document.getElementById('cfg-'+k);
+    if (el) el.value = cfg[k] || '';
+  });
+}
+
+/* ────────────────────────────────────────────────
+   TOAST
+──────────────────────────────────────────────── */
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+/* ────────────────────────────────────────────────
+   CLOSE MODALS ON OVERLAY CLICK
+──────────────────────────────────────────────── */
+document.querySelectorAll('.modal-overlay').forEach(ov => {
+  ov.addEventListener('click', e => { if (e.target === ov) { closeModal(); closeCfg(); } });
+});
+
+/* ────────────────────────────────────────────────
+   AUTO-LOAD SAVED CONFIG
+──────────────────────────────────────────────── */
+window.addEventListener('DOMContentLoaded', () => {
+  const saved = localStorage.getItem(CFG_KEY);
+  if (saved) {
+    try {
+      initFirebase(JSON.parse(saved));
+      setTimeout(seedIfEmpty, 1500);
+    } catch(e) { console.warn('Auto-init failed', e); }
+  }
+});
+</script>
+</body>
+</html>
